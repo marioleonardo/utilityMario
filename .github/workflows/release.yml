@@ -1,11 +1,18 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Versione
+        default: v0.0.1
+        required: true
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ inputs.tag }}
 
 jobs:
   apk:
@@ -21,8 +28,8 @@ jobs:
       - run: rustup target add aarch64-linux-android
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"'
       - run: ./gradlew testDebugUnitTest assembleRelease
-      - run: cp app/build/outputs/apk/release/app-release.apk "utilityMario-$GITHUB_REF_NAME.apk"
+      - run: cp app/build/outputs/apk/release/app-release.apk "utilityMario-$TAG.apk"
       - name: Pubblica
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "utilityMario-$GITHUB_REF_NAME.apk" --verify-tag --prerelease --generate-notes
+        run: gh release create "$TAG" "utilityMario-$TAG.apk" --target "$GITHUB_SHA" --prerelease --generate-notes

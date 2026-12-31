@@ -120,4 +120,4 @@ Servono Rust con il target `aarch64-linux-android`, JDK 21, Android SDK 37.2 e N
 
 ## Pubblicare
 
-Ogni tag `v*` crea una release con l'APK. Per ora la firma è quella di debug, diversa a ogni build: per aggiornare bisogna disinstallare la versione precedente.
+Da Actions → Release → "Run workflow": crea il tag e la release con l'APK. Per ora la firma è quella di debug, diversa a ogni build: per aggiornare bisogna disinstallare la versione precedente.
