@@ -11,8 +11,8 @@ import java.nio.ByteOrder
 
 const val SAMPLE_RATE = 16_000
 
-/** Legge un file audio e lo restituisce mono a 16 kHz. */
-fun decodeAudio(context: Context, uri: Uri): FloatArray {
+/** Legge un file audio e lo passa a [sink] a pezzi, mono a 16 kHz. */
+fun decodeAudio(context: Context, uri: Uri, sink: (FloatArray) -> Unit) {
     val extractor = MediaExtractor()
     var codec: MediaCodec? = null
     try {
@@ -25,15 +25,15 @@ fun decodeAudio(context: Context, uri: Uri): FloatArray {
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
         codec.start()
-        return drain(extractor, codec, format)
+        drain(extractor, codec, format, sink)
     } finally {
         codec?.release()
         extractor.release()
     }
 }
 
-private fun drain(extractor: MediaExtractor, codec: MediaCodec, input: MediaFormat): FloatArray {
-    var resampler = resamplerFor(input)
+private fun drain(extractor: MediaExtractor, codec: MediaCodec, input: MediaFormat, sink: (FloatArray) -> Unit) {
+    var resampler = resamplerFor(input, sink)
     val info = MediaCodec.BufferInfo()
     var inputDone = false
     while (true) {
@@ -52,7 +52,7 @@ private fun drain(extractor: MediaExtractor, codec: MediaCodec, input: MediaForm
         }
         val o = codec.dequeueOutputBuffer(info, 10_000)
         if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-            resampler = resamplerFor(codec.outputFormat)
+            resampler = resamplerFor(codec.outputFormat, sink)
         } else if (o >= 0) {
             val buffer = codec.getOutputBuffer(o)!!
             buffer.position(info.offset).limit(info.offset + info.size)
@@ -63,12 +63,13 @@ private fun drain(extractor: MediaExtractor, codec: MediaCodec, input: MediaForm
     }
 }
 
-private fun resamplerFor(format: MediaFormat): Resampler {
+private fun resamplerFor(format: MediaFormat, sink: (FloatArray) -> Unit): Resampler {
     val encoding = format.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
     check(encoding == AudioFormat.ENCODING_PCM_16BIT) { "Formato PCM non gestito: $encoding" }
     return Resampler(
         format.getInteger(MediaFormat.KEY_SAMPLE_RATE),
         format.getInteger(MediaFormat.KEY_CHANNEL_COUNT),
+        sink,
     )
 }
 

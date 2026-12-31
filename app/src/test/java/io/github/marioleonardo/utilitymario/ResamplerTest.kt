@@ -11,9 +11,10 @@ import org.junit.Test
 class ResamplerTest {
     private fun rms(hz: Int, rate: Int, channels: Int = 1): Double {
         val pcm = ShortArray(rate * channels) { (sin(2 * PI * hz * (it / channels) / rate) * 16384).toInt().toShort() }
-        val resampler = Resampler(rate, channels)
+        val out = mutableListOf<Float>()
+        val resampler = Resampler(rate, channels) { out += it.toList() }
         pcm.toList().chunked(960 * channels).forEach { resampler.push(it.toShortArray()) }
-        val out = resampler.finish()
+        resampler.finish()
         assertTrue(abs(out.size - SAMPLE_RATE) <= 1)
         val middle = out.slice(1000 until 15_000)
         return sqrt(middle.sumOf { it.toDouble() * it } / middle.size)

@@ -35,7 +35,7 @@ TinyASR va preso dal commit bloccato, non da crates.io: la 0.1.0 pubblicata lì 
 
 I vocali stanno di solito in `Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes`.
 
-TinyASR vuole una lingua sola per vocale. Da decidere: lingua fissa nei settings, o riconosciuta con `tinylid` (circa 4 MB in più).
+TinyASR vuole una lingua sola per vocale: per ora si sceglie nell'app. Più avanti si può riconoscere con `tinylid` (circa 4 MB in più).
 
 ## Modalità di ascolto
 
@@ -71,13 +71,13 @@ Il download parte solo se lo premi, di base in Wi-Fi, e il file viene verificato
 
 ### 1. Prova tecnica
 - [x] TinyASR compilato per Android
-- [ ] Un `.opus` vero trascritto sul Pixel 8 Pro
+- [x] Un `.opus` vero trascritto sul Pixel 8 Pro
 - [ ] Tempo e RAM misurati
 
 Se qualità o velocità non convincono, ci fermiamo qui.
 
 ### 2. Vocali
-- [ ] Pulsante scarica/cancella modello
+- [x] Pulsante scarica/cancella modello
 - [ ] Modalità Notifiche
 - [ ] Notifica col testo e schermata di lettura
 
@@ -106,6 +106,7 @@ Se qualità o velocità non convincono, ci fermiamo qui.
 
 - **WhatsApp cambia** cartella o testo delle notifiche: percorso modificabile e recupero periodico.
 - **Notifica assente** con chat silenziata o aperta: ci pensa il recupero.
+- **Mittente scambiato** se arrivano vocali da più chat nello stesso minuto, o se ne mandi uno tu: notifica e file si abbinano per orario.
 - **Vocale non scaricato:** l'app non può trascriverlo.
 - **Qualità sui vocali veri:** da misurare nella tappa 1.
 - **TinyASR è giovane** (0.1.0): versione bloccata su un commit preciso.
