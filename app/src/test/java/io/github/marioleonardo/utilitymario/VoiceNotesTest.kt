@@ -35,5 +35,14 @@ class VoiceNotesTest {
         assertNull(notes.next(10_000, setOf("b.opus", "c.opus")))
     }
 
+    @Test fun findsNotesWhenWeekNumberRestarts() {
+        for (week in listOf("202650", "202651", "202652")) {
+            note(week, "$week.opus", 1_000)
+            dir.root.resolve(week).setLastModified(1_000)
+        }
+        note("202601", "new.opus", 20_000)
+        assertEquals("new.opus", VoiceNotes(dir.root).next(10_000, emptySet())?.name)
+    }
+
     @Test fun missingFolder() = assertNull(VoiceNotes(dir.root.resolve("no")).next(0, emptySet()))
 }

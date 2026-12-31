@@ -4,18 +4,21 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.util.Log
 import java.io.File
 import java.util.concurrent.Executors
 
 private const val CHANNEL = "transcripts"
 private const val DOWNLOAD_WAIT = 60_000L
+private const val SHORT_WAIT = 4_000L
 private const val MARGIN = 60_000L
+private const val SHORT_MARGIN = 10_000L
 private const val WORK_LIMIT = 10 * 60_000L
 
 /** Si sveglia con le notifiche di WhatsApp e trascrive i vocali. */
@@ -23,6 +26,16 @@ class VoiceListener : NotificationListenerService() {
     private val worker = Executors.newSingleThreadExecutor()
     private val lastSeen = mutableMapOf<String, Long>()
     private val store by lazy { Store.get(this) }
+
+    override fun onListenerConnected() {
+        connected = true
+        store.log("ascolto attivo")
+    }
+
+    override fun onListenerDisconnected() {
+        connected = false
+        store.log("ascolto fermo")
+    }
 
     override fun onDestroy() {
         worker.shutdown()
@@ -32,18 +45,22 @@ class VoiceListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val notes = VoiceNotes.of(sbn.packageName) ?: return
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        val names = newVoices(sbn)
-        if (!store.enabled || !store.models.installed) return
-        names.forEach { who ->
+        val messages = newMessages(sbn)
+        if (messages.isEmpty() || !store.enabled) return
+        store.log("${messages.size} messaggi nuovi, ${messages.count { it.voice }} vocali")
+        if (!store.models.installed) return store.log("manca il modello")
+        // Se il testo non dice "vocale" basta un'occhiata veloce: WhatsApp può cambiarlo.
+        val jobs = messages.filter { it.voice }.ifEmpty { messages.takeLast(1) }
+        jobs.forEach { message ->
             // Senza wakelock il telefono può riaddormentarsi a metà lavoro.
             val lock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "utilityMario:vocale")
             lock.acquire(WORK_LIMIT)
             worker.execute {
                 try {
-                    handle(notes, who, sbn.postTime - MARGIN)
+                    handle(notes, message, sbn.postTime)
                 } catch (e: Exception) {
-                    Log.w("utilityMario", "Vocale non trascritto", e)
+                    store.log("errore: ${e.message ?: e}")
                 } finally {
                     if (lock.isHeld) lock.release()
                 }
@@ -51,8 +68,10 @@ class VoiceListener : NotificationListenerService() {
         }
     }
 
-    /** Chi ha mandato i vocali nuovi: WhatsApp ripubblica anche i messaggi già visti. */
-    private fun newVoices(sbn: StatusBarNotification): List<String> {
+    private class Incoming(val who: String, val voice: Boolean)
+
+    /** Solo i messaggi nuovi: WhatsApp ripubblica anche quelli già visti. */
+    private fun newMessages(sbn: StatusBarNotification): List<Incoming> {
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "Vocale"
         @Suppress("DEPRECATION")
@@ -61,30 +80,37 @@ class VoiceListener : NotificationListenerService() {
         if (messages.isEmpty()) {
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)
             val new = lastSeen.put(sbn.key, sbn.notification.`when`) != sbn.notification.`when`
-            return if (new && isVoiceNote(text)) listOf(title) else emptyList()
+            return if (new) listOf(Incoming(title, isVoiceNote(text))) else emptyList()
         }
         val seen = lastSeen[sbn.key] ?: (messages.last().timestamp - 1)
         lastSeen[sbn.key] = maxOf(seen, messages.last().timestamp)
         val group = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
-        return messages.filter { it.timestamp > seen && isVoiceNote(it.text) }.map {
+        return messages.filter { it.timestamp > seen }.map {
             val sender = it.senderPerson?.name
-            if (group != null && sender != null) "$sender · $group" else title
+            Incoming(if (group != null && sender != null) "$sender · $group" else title, isVoiceNote(it.text))
         }
     }
 
-    private fun handle(notes: VoiceNotes, who: String, since: Long) {
-        val file = waitForFile(notes, since) ?: return
+    private fun handle(notes: VoiceNotes, message: Incoming, posted: Long) {
+        val file = if (message.voice) waitForFile(notes, posted - MARGIN, DOWNLOAD_WAIT)
+        else waitForFile(notes, posted - SHORT_MARGIN, SHORT_WAIT)
+        if (file == null) {
+            if (message.voice) store.log("file non trovato: ${notes.describe()}")
+            return
+        }
         store.markDone(file.name)
+        store.log("trascrivo")
         val text = Asr.transcribe(this, store.models, Uri.fromFile(file), store.lang)
             .ifEmpty { "(nessuna parola riconosciuta)" }
-        val transcript = Transcript(who, System.currentTimeMillis(), text)
+        val transcript = Transcript(message.who, System.currentTimeMillis(), text)
         store.add(transcript)
         notify(transcript)
+        store.log("fatto")
     }
 
     /** Aspetta che il file ci sia e abbia smesso di crescere. */
-    private fun waitForFile(notes: VoiceNotes, since: Long): File? {
-        val deadline = System.currentTimeMillis() + DOWNLOAD_WAIT
+    private fun waitForFile(notes: VoiceNotes, since: Long, wait: Long): File? {
+        val deadline = System.currentTimeMillis() + wait
         var last: Pair<File, Long>? = null
         while (System.currentTimeMillis() < deadline) {
             val now = notes.next(since, store.done.toSet())?.let { it to it.length() }
@@ -115,5 +141,16 @@ class VoiceListener : NotificationListenerService() {
                 .setAutoCancel(true)
                 .build(),
         )
+    }
+
+    companion object {
+        private var connected = false
+
+        /** Dopo un aggiornamento Android a volte non ricollega il servizio da solo. */
+        fun reconnect(context: Context) {
+            val name = ComponentName(context, VoiceListener::class.java)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (!connected && manager.isNotificationListenerAccessGranted(name)) requestRebind(name)
+        }
     }
 }

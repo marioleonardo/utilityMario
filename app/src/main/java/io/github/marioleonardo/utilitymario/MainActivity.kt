@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumes++
+        VoiceListener.reconnect(this)
     }
 }
 
@@ -73,6 +74,7 @@ private fun MainScreen(resumes: Int) {
     val scope = rememberCoroutineScope()
     val store = remember { Store.get(context) }
     val transcripts by store.transcripts.collectAsState()
+    val diary by store.diary.collectAsState()
     var installed by remember { mutableStateOf(store.models.installed) }
     var enabled by remember { mutableStateOf(store.enabled) }
     var lang by remember { mutableStateOf(store.lang) }
@@ -133,6 +135,10 @@ private fun MainScreen(resumes: Int) {
         items(transcripts) { TranscriptItem(it) }
         if (transcripts.isNotEmpty()) item {
             TextButton({ store.clear() }) { Text("Cancella trascrizioni") }
+        }
+        if (diary.isNotEmpty()) item {
+            Text("Diario", style = MaterialTheme.typography.titleMedium)
+            SelectionContainer { Text(diary.joinToString("\n"), style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
